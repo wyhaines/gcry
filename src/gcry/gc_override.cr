@@ -1990,10 +1990,26 @@ module GC
   # Crystal 1.21's ExecutionContext never calls this; the legacy `-Dwithout_mt`
   # scheduler calls the one-argument form on every swap, always for the
   # running thread, which is the one thing it can mean there.
+  #
+  # Crystal 1.23's `ThreadPool#resume` (crystal-lang #17401) calls the form
+  # `gc/boehm.cr` defines instead, `(thread.gc_thread_handler, bottom)` for
+  # `Thread.current`. gcry hands out a null handle for every thread
+  # (`current_thread_stack_bottom`), and Boehm reads a null handle as the
+  # calling thread, so null gets the `Thread` form's treatment for the caller.
+  # Any other handle was not issued by gcry and names no thread it can check,
+  # so it is ignored. Without this overload no `-Dgc_none` program compiled
+  # against that stdlib (process_spec regression 113).
   {% if !flag?(:without_mt) %}
     def self.set_stackbottom(thread : Thread, stack_bottom : Void*)
       return unless @@gcry_ready
       return unless thread.same?(Thread.current?)
+      Gcry.default_heap.set_stackbottom(stack_bottom)
+      {% unless flag?(:gcry_no_boehm_abi) %} Gcry::CAbi.note_stackbottom(stack_bottom) {% end %}
+    end
+
+    def self.set_stackbottom(thread_handle : Void*, stack_bottom : Void*)
+      return unless @@gcry_ready
+      return unless thread_handle.null?
       Gcry.default_heap.set_stackbottom(stack_bottom)
       {% unless flag?(:gcry_no_boehm_abi) %} Gcry::CAbi.note_stackbottom(stack_bottom) {% end %}
     end

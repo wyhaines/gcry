@@ -19,6 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Large free lists cache their tail to speed up repeated appends. Finalizer
   and weak-link indexes reuse their capacity after many entries are deleted.
 
+### Fixed
+
+- Programs build against Crystal 1.23's stdlib (nightly since 2026-11-29). Its
+  `ThreadPool#resume` calls `GC.set_stackbottom` with a GC thread handle, the
+  form `gc/boehm.cr` defines. gcry accepted only a `Thread`, so every
+  `-Dgc_none` build failed to compile. A null handle (the only kind gcry hands
+  out) now means the calling thread, as it does for Boehm (regression 113).
+
 ## [0.40.0] - 2026-11-11
 
 > **0.39.0 and earlier have memory-safety bugs in the opt-in incremental and
