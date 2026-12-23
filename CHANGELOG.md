@@ -21,11 +21,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Programs build against Crystal 1.23's stdlib (nightly since 2026-11-29). Its
-  `ThreadPool#resume` calls `GC.set_stackbottom` with a GC thread handle, the
-  form `gc/boehm.cr` defines. gcry accepted only a `Thread`, so every
-  `-Dgc_none` build failed to compile. A null handle (the only kind gcry hands
-  out) now means the calling thread, as it does for Boehm (regression 113).
+- **gcry builds against Crystal's next stdlib again.** Crystal master
+  (crystal-lang/crystal#17401, "Run main user code in Fiber") calls
+  `GC.set_stackbottom` with the thread's GC handle on every fiber resume,
+  and gcry only defined the form that takes a `Thread`, so no program using
+  gcry compiled against it. gcry now defines both. The std_spec job on
+  Crystal nightly stays red until crystal-lang/crystal#18161 gives
+  `gc/none` the same signature: ECR's `embed` builds a helper program with
+  `-Dgc_none` and without gcry. With that change applied locally, the
+  nightly suite passes under gcry.
+
+- **A large allocation that cannot succeed fails without a full
+  collection first** (#58). `GC.malloc`, `GC.realloc` and the heap's own
+  `malloc`/`realloc` mapped, failed, ran an emergency collection that scans
+  the whole heap and releases warm pages, and only then raised
+  `OutOfMemoryError`, so a caller that rescued it and passed an unchecked
+  size paid that collection on every call. It is now skipped when nothing a
+  collection frees could make the mapping fit: from 2^48 bytes (what a large
+  block header records; requests from there on are now refused before any
+  collection, where the bound was `Int64::MAX`), above a finite
+  `RLIMIT_AS`, and on Linux above RAM plus swap under the default heuristic
+  overcommit (`vm.overcommit_memory = 0`). A request that could fit after
+  a collection still gets one. Regression 113.
 
 ## [0.40.0] - 2026-11-11
 

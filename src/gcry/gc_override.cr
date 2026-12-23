@@ -1990,26 +1990,30 @@ module GC
   # Crystal 1.21's ExecutionContext never calls this; the legacy `-Dwithout_mt`
   # scheduler calls the one-argument form on every swap, always for the
   # running thread, which is the one thing it can mean there.
-  #
-  # Crystal 1.23's `ThreadPool#resume` (crystal-lang #17401) calls the form
-  # `gc/boehm.cr` defines instead, `(thread.gc_thread_handler, bottom)` for
-  # `Thread.current`. gcry hands out a null handle for every thread
-  # (`current_thread_stack_bottom`), and Boehm reads a null handle as the
-  # calling thread, so null gets the `Thread` form's treatment for the caller.
-  # Any other handle was not issued by gcry and names no thread it can check,
-  # so it is ignored. Without this overload no `-Dgc_none` program compiled
-  # against that stdlib (process_spec regression 113).
   {% if !flag?(:without_mt) %}
     def self.set_stackbottom(thread : Thread, stack_bottom : Void*)
       return unless @@gcry_ready
       return unless thread.same?(Thread.current?)
-      Gcry.default_heap.set_stackbottom(stack_bottom)
-      {% unless flag?(:gcry_no_boehm_abi) %} Gcry::CAbi.note_stackbottom(stack_bottom) {% end %}
+      set_own_stackbottom(stack_bottom)
     end
 
+    # Boehm's form, a thread's GC handle (`Thread#gc_thread_handler`) for the
+    # thread. Crystal after 1.22 calls it from the thread pool on every resume
+    # (`Fiber::ExecutionContext::ThreadPool#resume`, crystal-lang/crystal
+    # #17401, 2026-11-25), always on the resuming thread. Its `gc/none.cr`
+    # declared only the `Thread` form, so nothing built against that stdlib
+    # with `-Dgc_none` compiled (std_spec on nightly, run 49270157482);
+    # crystal-lang/crystal#18161 gives it this signature instead. The
+    # `Thread` form above stays for 1.21 and 1.22. gcry's handle is null for
+    # every thread (`current_thread_stack_bottom`), so it cannot name another
+    # one; the bottom is taken as the calling thread's, which is what the one
+    # caller means, and a bottom for another thread would not be read anyway.
     def self.set_stackbottom(thread_handle : Void*, stack_bottom : Void*)
+      set_own_stackbottom(stack_bottom)
+    end
+
+    private def self.set_own_stackbottom(stack_bottom : Void*) : Nil
       return unless @@gcry_ready
-      return unless thread_handle.null?
       Gcry.default_heap.set_stackbottom(stack_bottom)
       {% unless flag?(:gcry_no_boehm_abi) %} Gcry::CAbi.note_stackbottom(stack_bottom) {% end %}
     end
